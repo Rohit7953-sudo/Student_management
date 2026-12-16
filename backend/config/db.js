@@ -1,4 +1,8 @@
 const mongoose = require('mongoose');
+const dns = require('node:dns');
+
+const isSrvDnsConnectionRefused = (error) =>
+  /querySrv\s+ECONNREFUSED/i.test(error?.message || '');
 
 const formatConnectionError = (error) => {
   const msg = error?.message || '';
@@ -63,9 +67,34 @@ const connectDB = async () => {
   }
 
   try {
-    const conn = await mongoose.connect(mongoUri, {
-      serverSelectionTimeoutMS: 5000,
-    });
+    const connect = () =>
+      mongoose.connect(mongoUri, {
+        serverSelectionTimeoutMS: 5000,
+      });
+
+    let conn;
+    try {
+      conn = await connect();
+    } catch (error) {
+      if (!mongoUri.startsWith('mongodb+srv://') || !isSrvDnsConnectionRefused(error)) {
+        throw error;
+      }
+
+      const originalDnsServers = dns.getServers();
+      console.warn(
+        'MongoDB SRV DNS lookup was refused; retrying with Cloudflare DNS (1.1.1.1).'
+      );
+      dns.setServers(['1.1.1.1']);
+
+      try {
+        await mongoose.disconnect();
+        conn = await connect();
+      } catch (retryError) {
+        dns.setServers(originalDnsServers);
+        throw retryError;
+      }
+    }
+
     console.log(`MongoDB connected: ${conn.connection.host}/${conn.connection.name}`);
     return conn;
   } catch (error) {

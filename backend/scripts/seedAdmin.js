@@ -6,21 +6,28 @@ const User = require('../models/User');
 
 const seedAccount = async ({ name, email, password, role }) => {
   const normalizedEmail = email.trim().toLowerCase();
-  const existing = await User.findOne({ email: normalizedEmail });
 
-  if (existing) {
-    console.log(`Account already exists (${role}): ${normalizedEmail} - skipping duplicate creation`);
-    return existing;
+  let user = await User.findOne({ email: normalizedEmail });
+
+  if (user) {
+    user.name = name;
+    user.password = password;
+    user.role = role;
+
+    await user.save();
+
+    console.log(`Updated ${role} account: ${normalizedEmail}`);
+  } else {
+    user = await User.create({
+      name,
+      email: normalizedEmail,
+      password,
+      role,
+    });
+
+    console.log(`Created ${role} account: ${normalizedEmail}`);
   }
 
-  const user = await User.create({
-    name,
-    email: normalizedEmail,
-    password,
-    role,
-  });
-
-  console.log(`Created demo ${role} account: ${user.email}`);
   return user;
 };
 
@@ -30,6 +37,7 @@ const runSeed = async () => {
 
     const adminEmail = process.env.ADMIN_EMAIL || 'admin@example.com';
     const adminPassword = process.env.ADMIN_PASSWORD || 'Admin@12345';
+
     const studentEmail = process.env.STUDENT_EMAIL || 'student@example.com';
     const studentPassword = process.env.STUDENT_PASSWORD || 'Student@12345';
 
@@ -48,9 +56,11 @@ const runSeed = async () => {
     });
 
     console.log('Demo account seeding completed successfully.');
+
   } catch (error) {
     console.error('Seeding failed:', error.message);
     process.exitCode = 1;
+
   } finally {
     if (mongoose.connection.readyState !== 0) {
       await mongoose.connection.close();
